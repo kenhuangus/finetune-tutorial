@@ -39,12 +39,17 @@ Efficient fine-tuning reduces computational overhead, especially on CPU/GPU-limi
 
 - **Quantization**:
   - Reduces model precision (e.g., 16-bit float to 8-bit, 4-bit). Uses less memory/VRAM.
-  - Example: FP4/INT8 quantization cuts resource use. In our codebase (see `fine.py` Step 4 comments), LoRA uses full precision for simplicity, but add `--load_in_4bit` for BitsAndBytes quantization if GPU available.
+  - Example: FP4 quantization cuts resource use. In our codebase (see `fine.py` Step 4 comments), LoRA uses full precision for simplicity, but add `--load_in_4bit` for BitsAndBytes quantization if GPU available.
   - Trade-off: Slight accuracy loss for speed. Suitable for CPU? Yes, but full precision is fine for small models.
 
 - **LoRA (Low-Rank Adaptation)**:
   - Trains only low-rank matrices added to original weights, not the whole model. Drastically reduces trainable parameters (here ~921K from 2.5M).
   - Example: In `fine.py`, `LoraConfig` sets rank r=8, keeping updates efficient. Ideal for CPU fine-tuning of large models.
+  - For Example: If the original weight matrix is 1024×1024 (**1M** parameters), using r=8 means:
+
+A: 1024×8 = 8,192 parameters
+B: 8×1024 = 8,192 parameters
+Total: ~**16K** parameters instead of **1M** (98%+ reduction!)
 
 - **Other Techniques**:
   - Gradient Accumulation: Simulates larger batches on limited RAM (see `gradient_accumulation_steps=4` in `fine.py`).
@@ -118,7 +123,7 @@ Fine-tuning generates two key directories: `./results` (training checkpoints/art
 ### `./results` Directory (Training Checkpoints and Artifacts)
 This is created during training for monitoring/resuming. Contains everything needed to restart fine-tuning or analyze performance.
 
-- **adapter_config.json** (Small JSON, ~888 bytes): Configuration for LoRA adapters (e.g., rank r=8, target modules, alpha=16). Tells PEFT how to apply trainable weights. Essential for loading saved model correctly.
+- **adapter_config.json** (Small JSON, ~888 bytes): Configuration for LoRA adapters (e.g., rank r=8, target modules, alpha=16). Alpha is a scaling parameter that controls how strongly the LoRA adapter's learned updates influence the original model, with alpha=16 and rank=8 giving a 2× amplification of the adapter's modifications.Tells PEFT how to apply trainable weights. Essential for loading saved model correctly.
 - **adapter_model.safetensors** (SafeTensors file, ~3.7MB): The trained LoRA weights (921,600 parameters). Quantized for safety/speed, stores delta updates to base model. For resume/inference, load with PEFT.
 - **chat_template.jinja** (Template file, ~594 bytes): Jinja2 template for chat-based interactions (e.g., <|user|> message <|assistant|>). Defines conversation format; not present in base Gemma but added for trainer. Used for structured prompts (e.g., "User: What is phishing? Assistant:").
 - **optimizer.pt** (PyTorch state, ~7.4MB): Adam optimizer state (moments, step count). Critical for resuming training from exact point (avoid restarting from scratch).
